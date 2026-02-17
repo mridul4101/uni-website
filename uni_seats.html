@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>UniSeats Pro | Stable Sync</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/animate.css/4.1.1/animate.min.css"/>
+    <script src="https://unpkg.com/react@18/umd/react.development.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;500;700&display=swap');
+        body { font-family: 'Space Grotesk', sans-serif; background: #020617; color: #f8fafc; overflow-x: hidden; }
+        .glass { background: rgba(255, 255, 255, 0.03); backdrop-filter: blur(12px); border: 1px solid rgba(255, 255, 255, 0.1); }
+        .text-glow { text-shadow: 0 0 15px rgba(99, 102, 241, 0.7); }
+        .tabular { font-variant-numeric: tabular-nums; letter-spacing: -0.05em; }
+        /* Prevent layout shift during icon load */
+        i { display: inline-block; vertical-align: middle; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, memo } = React;
+
+        const LIBRARIES = [
+            { id: 'central', name: 'Grand Central', total: 20 },
+            { id: 'tech', name: 'Engineering Core', total: 15 },
+            { id: 'bio', name: 'Bio-Sphere', total: 10 }
+        ];
+
+        // FIXED: Memoized Icon component to prevent flickering
+        const Icon = memo(({ name, size = 20, className = "" }) => {
+            const iconRef = React.useRef(null);
+            useEffect(() => {
+                if (window.lucide) {
+                    window.lucide.createIcons({
+                        attrs: { class: className },
+                        nameAttr: 'data-lucide'
+                    });
+                }
+            }, [name]);
+            return <i data-lucide={name} style={{ width: size, height: size }}></i>;
+        });
+
+        function App() {
+            const [view, setView] = useState('login');
+            const [user, setUser] = useState(null);
+            const [selectedLib, setSelectedLib] = useState(null);
+            const [seats, setSeats] = useState({});
+            const [activeSession, setActiveSession] = useState(null);
+            const [bookingTarget, setBookingTarget] = useState(null);
+            const [now, setNow] = useState(Date.now());
+
+            // Initialize Seat Data
+            useEffect(() => {
+                const data = {};
+                LIBRARIES.forEach(lib => {
+                    data[lib.id] = Array.from({ length: lib.total }, (_, i) => ({
+                        id: `${lib.id}-${i + 1}`,
+                        num: i + 1,
+                        occupied: Math.random() > 0.8,
+                        expiry: Math.random() > 0.8 ? Date.now() + (Math.random() * 600000) : null
+                    }));
+                });
+                setSeats(data);
+            }, []);
+
+            // Optimized Heartbeat
+            useEffect(() => {
+                const ticker = setInterval(() => {
+                    setNow(Date.now());
+                }, 1000);
+                return () => clearInterval(ticker);
+            }, []);
+
+            // Handle Seat Expirations (Separated from Heartbeat to prevent re-renders)
+            useEffect(() => {
+                const cleanup = setInterval(() => {
+                    const currentTime = Date.now();
+                    setSeats(prev => {
+                        let changed = false;
+                        const next = { ...prev };
+                        Object.keys(next).forEach(libId => {
+                            next[libId] = next[libId].map(seat => {
+                                if (seat.occupied && seat.expiry && currentTime > seat.expiry) {
+                                    changed = true;
+                                    return { ...seat, occupied: false, expiry: null };
+                                }
+                                return seat;
+                            });
+                        });
+                        return changed ? next : prev;
+                    });
+                }, 2000);
+                return () => clearInterval(cleanup);
+            }, []);
+
+            const formatTime = (ms) => {
+                if (!ms || ms <= 0) return "00:00";
+                const mins = Math.floor(ms / 60000);
+                const secs = Math.floor((ms % 60000) / 1000);
+                return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
+            };
+
+            const handleCheckIn = (mins) => {
+                const expiry = Date.now() + (mins * 60000);
+                setSeats(prev => ({
+                    ...prev,
+                    [selectedLib.id]: prev[selectedLib.id].map(s => 
+                        s.id === bookingTarget.id ? { ...s, occupied: true, expiry: expiry } : s
+                    )
+                }));
+                setActiveSession({ id: bookingTarget.id, libId: selectedLib.id, expiry });
+                setBookingTarget(null);
+            };
+
+            // --- UI Renders ---
+
+            if (view === 'login') return (
+                <div className="min-h-screen flex items-center justify-center p-6 animate__animated animate__fadeIn">
+                    <div className="glass max-w-md w-full p-12 rounded-[48px] text-center border-white/10">
+                        <div className="w-20 h-20 bg-indigo-600 rounded-3xl flex items-center justify-center mx-auto mb-8 shadow-2xl shadow-indigo-900/50">
+                            <Icon name="shield-check" size={32} />
+                        </div>
+                        <h1 className="text-4xl font-bold mb-2 tracking-tighter uppercase">UniSeats</h1>
+                        <p className="text-slate-500 mb-10 text-sm tracking-widest uppercase font-bold">Secure Access Portal</p>
+                        <input type="text" placeholder="STUDENT_ID" className="w-full bg-white/5 border border-white/10 p-4 rounded-2xl mb-4 text-center font-bold outline-none focus:border-indigo-500 transition-all" />
+                        <button onClick={() => { setUser({name: 'STUDENT-2026'}); setView('dash'); }} className="w-full bg-indigo-600 py-4 rounded-2xl font-bold hover:bg-indigo-500 transition-all active:scale-95 shadow-lg shadow-indigo-600/20">Authorize</button>
+                    </div>
+                </div>
+            );
+
+            return (
+                <div className="min-h-screen pb-40">
+                    <nav className="p-8 flex justify-between items-center max-w-7xl mx-auto">
+                        <div className="flex items-center gap-3 cursor-pointer" onClick={() => setView('dash')}>
+                            <div className="bg-indigo-600 p-2 rounded-xl shadow-lg shadow-indigo-500/20"><Icon name="zap" size={20}/></div>
+                            <span className="text-2xl font-bold tracking-tighter uppercase">Uni<span className="text-slate-500 font-light">Seats</span></span>
+                        </div>
+                        <div className="glass px-4 py-2 rounded-full flex items-center gap-3 border-white/10">
+                            <div className="w-2 h-2 bg-green-500 rounded-full animate-pulse"></div>
+                            <span className="text-[10px] font-black uppercase tracking-widest">{user?.name} | Active</span>
+                        </div>
+                    </nav>
+
+                    <main className="max-w-6xl mx-auto px-6">
+                        {view === 'dash' && (
+                            <div className="grid md:grid-cols-3 gap-8 animate__animated animate__fadeInUp">
+                                {LIBRARIES.map(lib => {
+                                    const available = (seats[lib.id] || []).filter(s => !s.occupied).length;
+                                    return (
+                                        <div key={lib.id} onClick={() => { setSelectedLib(lib); setView('map'); }} className="glass p-10 rounded-[44px] hover:bg-white/5 transition-all cursor-pointer group border-white/5 hover:border-indigo-500/50">
+                                            <div className="flex justify-between mb-10">
+                                                <div className="p-4 bg-indigo-600/10 text-indigo-400 group-hover:bg-indigo-600 group-hover:text-white transition-all rounded-2xl">
+                                                    <Icon name="map" size={24} />
+                                                </div>
+                                                <span className="text-[10px] font-black uppercase bg-green-500/10 text-green-500 px-3 py-1 rounded-full border border-green-500/20">Online</span>
+                                            </div>
+                                            <h3 className="text-2xl font-bold mb-2 group-hover:text-indigo-400 transition-colors">{lib.name}</h3>
+                                            <p className="text-slate-500 text-sm mb-6">{available} desks free</p>
+                                            <div className="w-full h-1 bg-white/5 rounded-full overflow-hidden">
+                                                <div className="h-full bg-gradient-to-r from-indigo-500 to-pink-500" style={{width: `${(available/lib.total)*100}%`}}></div>
+                                            </div>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        )}
+
+                        {view === 'map' && (
+                            <div className="animate__animated animate__fadeIn">
+                                <button onClick={() => setView('dash')} className="flex items-center gap-2 text-slate-500 hover:text-white mb-8 transition-colors font-bold text-xs uppercase tracking-widest">
+                                    <Icon name="arrow-left" size={14} /> Back to Hub
+                                </button>
+                                <div className="glass p-12 rounded-[56px] border-white/5">
+                                    <div className="flex justify-between items-end mb-12">
+                                        <div>
+                                            <h2 className="text-5xl font-bold mb-2 tracking-tighter">{selectedLib.name}</h2>
+                                            <p className="text-slate-500 italic">Select an available node to begin.</p>
+                                        </div>
+                                    </div>
+                                    <div className="grid grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-4">
+                                        {(seats[selectedLib.id] || []).map(seat => {
+                                            const isMine = activeSession?.id === seat.id;
+                                            return (
+                                                <button
+                                                    key={seat.id}
+                                                    disabled={seat.occupied && !isMine}
+                                                    onClick={() => setBookingTarget(seat)}
+                                                    className={`aspect-square rounded-[28px] flex flex-col items-center justify-center transition-all border-2 ${
+                                                        seat.occupied 
+                                                        ? (isMine ? 'bg-indigo-600 border-indigo-400 shadow-xl shadow-indigo-900/40' : 'bg-white/5 border-white/5 opacity-30 cursor-not-allowed') 
+                                                        : 'bg-white/5 border-white/10 hover:border-indigo-500 hover:scale-105 hover:bg-indigo-600/5'
+                                                    }`}
+                                                >
+                                                    <span className="text-[10px] font-black opacity-30 mb-1 uppercase tracking-tighter">#{seat.num}</span>
+                                                    {seat.occupied && (
+                                                        <span className="text-[11px] font-bold tabular text-white/90">
+                                                            {formatTime(seat.expiry - now)}
+                                                        </span>
+                                                    )}
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            </div>
+                        )}
+                    </main>
+
+                    {bookingTarget && (
+                        <div className="fixed inset-0 bg-black/90 backdrop-blur-md z-50 flex items-center justify-center p-6">
+                            <div className="glass p-12 rounded-[48px] max-w-sm w-full border-white/10 animate__animated animate__zoomIn">
+                                <h3 className="text-2xl font-bold mb-2 tracking-tight">Reserve Node {bookingTarget.num}</h3>
+                                <p className="text-slate-400 mb-10 text-sm">Session will automatically terminate when the timer hits zero.</p>
+                                <div className="grid grid-cols-2 gap-4 mb-8">
+                                    {[1, 30, 60, 120].map(m => (
+                                        <button key={m} onClick={() => handleCheckIn(m)} className="bg-white/5 border border-white/10 p-5 rounded-3xl font-bold hover:bg-indigo-600 transition-all text-sm">
+                                            {m} {m === 1 ? 'Min' : 'Mins'}
+                                        </button>
+                                    ))}
+                                </div>
+                                <button onClick={() => setBookingTarget(null)} className="w-full text-slate-500 text-[10px] font-black uppercase tracking-widest hover:text-white transition-colors">Discard Request</button>
+                            </div>
+                        </div>
+                    )}
+
+                    {activeSession && (
+                        <div className="fixed bottom-10 left-1/2 -translate-x-1/2 w-[92%] max-w-lg glass bg-indigo-600/10 border-indigo-500/40 p-6 rounded-[36px] shadow-2xl flex justify-between items-center animate__animated animate__slideInUp">
+                            <div className="flex items-center gap-5">
+                                <div className="bg-indigo-600 p-3 rounded-2xl shadow-lg shadow-indigo-600/40"><Icon name="clock" /></div>
+                                <div>
+                                    <p className="text-[10px] font-black uppercase text-indigo-400 tracking-widest mb-1">Session Expiration</p>
+                                    <p className="text-3xl font-bold tabular tracking-tighter text-glow">{formatTime(activeSession.expiry - now)}</p>
+                                </div>
+                            </div>
+                            <button onClick={() => {
+                                setSeats(prev => ({
+                                    ...prev,
+                                    [activeSession.libId]: prev[activeSession.libId].map(s => s.id === activeSession.id ? { ...s, occupied: false, expiry: null } : s)
+                                }));
+                                setActiveSession(null);
+                            }} className="bg-white/10 hover:bg-red-500 hover:text-white px-6 py-3 rounded-2xl font-black text-[10px] uppercase tracking-widest transition-all">Check Out</button>
+                        </div>
+                    )}
+                </div>
+            );
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
